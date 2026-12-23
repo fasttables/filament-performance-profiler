@@ -1,0 +1,31 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4']
+        stack:
+          - { filament: '4.*', laravel: '12.*', testbench: '10.*' }
+          - { filament: '5.*', laravel: '12.*', testbench: '10.*' }
+          - { filament: '5.*', laravel: '13.*', testbench: '11.*' }
+    name: PHP ${{ matrix.php }} / Filament ${{ matrix.stack.filament }} / Laravel ${{ matrix.stack.laravel }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: composer require "filament/filament:${{ matrix.stack.filament }}" "laravel/framework:${{ matrix.stack.laravel }}" "orchestra/testbench:${{ matrix.stack.testbench }}" --no-interaction --no-update
+      # Filament requires openspout ^4.23, and every 4.x release has an open advisory (a reader DoS).
+      # The tests never read a spreadsheet. Remove when Filament allows openspout 5.16.1.
+      - run: composer config --json policy.advisories.ignore-id '{"PKSA-fzw3-cjhk-3239":"openspout reader DoS, not used by the tests"}'
+      - run: composer update --prefer-dist --no-interaction
+      - run: vendor/bin/pest
+      - run: vendor/bin/phpstan analyse --no-progress

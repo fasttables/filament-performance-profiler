@@ -1,0 +1,13 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 6
+    paths:
+        - src
+    tmpDir: build/phpstan
+    ignoreErrors:
+        # Larastan types the HTTP kernel as Testbench's; real apps bind their own kernel.
+        -
+            identifier: instanceof.alwaysTrue
+            path: src/PerformanceProfilerServiceProvider.php

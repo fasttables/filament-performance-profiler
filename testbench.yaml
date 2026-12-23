@@ -1,0 +1,36 @@
+laravel: '@testbench'
+
+providers:
+  - FastTables\PerformanceProfiler\PerformanceProfilerServiceProvider
+  - Workbench\App\Providers\WorkbenchServiceProvider
+  - Workbench\App\Providers\Filament\AdminPanelProvider
+
+migrations:
+  - workbench/database/migrations
+
+env:
+  - APP_KEY="base64:Jq0yq7b2Dg1Nn8Ywq7cS8vQ9mC6rjvM3m0q2wXo8yV5="
+  - APP_ENV=local
+  - APP_DEBUG=true
+  - DB_CONNECTION=sqlite
+
+workbench:
+  start: '/admin/products'
+  install: true
+  health: false
+  discovers:
+    web: false
+    api: false
+    commands: false
+    components: false
+    views: false
+  build:
+    - asset-publish
+    - filament:assets
+    - create-sqlite-db
+    - db-wipe
+    - migrate-fresh:
+        --seed: true
+        --seeder: Workbench\Database\Seeders\DatabaseSeeder
+  assets:
+    - laravel-assets

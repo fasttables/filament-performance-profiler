@@ -1,0 +1,80 @@
+{
+    "name": "fasttables/filament-performance-profiler",
+    "description": "Find out why a Filament page is slow: SQL, PHP, download, JavaScript, rows and columns, in a badge on every panel page. Finds N+1 queries. Local only, free.",
+    "keywords": [
+        "laravel",
+        "filament",
+        "filament-plugin",
+        "livewire",
+        "profiler",
+        "performance",
+        "debug"
+    ],
+    "homepage": "https://fasttables.com/profiler",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Dhruval Patel",
+            "role": "Developer"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "filament/filament": "^4.0|^5.0",
+        "illuminate/contracts": "^12.0|^13.0",
+        "spatie/laravel-package-tools": "^1.15.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.0",
+        "nunomaduro/collision": "^8.0",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^4.0",
+        "pestphp/pest-plugin-laravel": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "FastTables\\PerformanceProfiler\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "FastTables\\PerformanceProfiler\\Tests\\": "tests/",
+            "Workbench\\App\\": "workbench/app/",
+            "Workbench\\Database\\Seeders\\": "workbench/database/seeders/"
+        }
+    },
+    "scripts": {
+        "post-autoload-dump": [
+            "@clear",
+            "@prepare"
+        ],
+        "clear": "@php vendor/bin/testbench package:purge-skeleton --ansi",
+        "prepare": "@php vendor/bin/testbench package:discover --ansi",
+        "build": "@php vendor/bin/testbench workbench:build --ansi",
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "@build",
+            "@php vendor/bin/testbench serve --ansi"
+        ],
+        "analyse": "phpstan analyse",
+        "lint": "pint",
+        "test": "pest"
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "FastTables\\PerformanceProfiler\\PerformanceProfilerServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true,
+            "phpstan/extension-installer": true
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
