@@ -16,6 +16,7 @@
         updates: [],
         open: localStorage.getItem('filament-performance-profiler.open') === '1',
         navigated: false,
+        expanded: {},
     }
     window.__filamentPerformanceProfiler = state
 
@@ -66,8 +67,11 @@
             }
         }
         const virtual = document.querySelector('.ft-ctn [aria-rowcount]')
-        // aria-rowcount counts the header rows too; the first data row's aria-rowindex says how many there are.
-        const headerRows = virtual && first ? Math.max(0, (Number(first.getAttribute('aria-rowindex')) || 1) - 1) : 0
+        // aria-rowcount counts the header rows too. The head's own aria-rowindex says how many there are;
+        // the first row in the page does not, because with virtual rows it is not always the first row.
+        const headerRows = virtual
+            ? Math.max(1, ...[...virtual.closest('.ft-ctn').querySelectorAll('thead tr[aria-rowindex]')].map((tr) => Number(tr.getAttribute('aria-rowindex')) || 1))
+            : 0
         const within = (el) => el.getElementsByTagName('*').length + 1
         const componentsIn = (el) => el.querySelectorAll('[x-data]').length + (el.matches('[x-data]') ? 1 : 0)
 
@@ -112,48 +116,32 @@
         }
     }
 
-    // The usual fix for each stage depends on what the page is made of.
-    const ADVICE = {
-        SQL: {
-            any: 'Most of the wait is the database. Add indexes for the columns you sort and filter on, eager load relations with ->with(), and select fewer columns.',
-            widgets: 'Most of the wait is the database. Cache the numbers the widgets show, add indexes for their queries, and lazy load slow widgets so the page does not wait for them.',
-        },
-        PHP: {
-            any: 'Most of the wait is PHP building the page. Look for slow work in mount(), in closures and in Blade views, and run no queries inside a loop.',
-            table: 'Most of the wait is PHP building the page, often Blade rendering every row. Use fewer columns, keep formatStateUsing() and other column closures cheap, and run no queries inside a column.',
-            form: 'Most of the wait is PHP building the form. Load select options with a search or ->preload() only where needed, keep closures such as ->options() and ->visible() cheap, and put rarely used fields in a modal or on another page.',
-            widgets: 'Most of the wait is PHP building the widgets. Lazy load them (the default) so each one renders in its own request, and cache what they compute.',
-        },
-        Download: {
-            any: 'Most of the wait is downloading HTML. Check that gzip or Brotli compression is on.',
-            table: 'Most of the wait is downloading HTML. Show fewer rows per page, and check that gzip or Brotli compression is on.',
-        },
-        Assets: {
-            any: 'Most of the wait is loading CSS, JavaScript and fonts. On php artisan serve, requests wait for each other: set PHP_CLI_SERVER_WORKERS=4, or use a real local server.',
-        },
-        JavaScript: {
-            any: 'Most of the wait is JavaScript: Livewire and Alpine start every component in the page. Put fewer interactive parts in the page.',
-            table: 'Most of the wait is JavaScript: Livewire and Alpine start every component in the page. Show fewer rows per page, or fewer interactive parts per row (copyable text, tooltips, action groups).',
-            form: 'Most of the wait is JavaScript: every select, date picker, editor and repeater item starts its own Alpine component. Use fewer fields in one page, simpler fields (->native() selects and date pickers), and collapsed or shorter repeaters.',
-            widgets: 'Most of the wait is JavaScript, mostly charts and widgets starting. Show fewer widgets at once, and lazy load the ones below the fold.',
-        },
-        'Parse, style, layout': {
-            any: 'Most of the wait is the browser parsing, styling and laying out the page. Put fewer elements in the page.',
-            table: 'Most of the wait is the browser parsing, styling and laying out the page. Show fewer rows and columns, and keep cells simple.',
-            form: 'Most of the wait is the browser parsing, styling and laying out the form. Use fewer fields in one page: a wizard, or a modal for the rarely used ones. Tabs do not help, they keep every field in the page.',
-        },
+    // The stages of a page load, in the order they happen. color: light theme, dark theme.
+    const STAGES = {
+        Network: { label: 'Network', slug: 'network', color: ['#cbd5e1', '#4b5563'], what: 'The time between the browser sending the request and PHP starting, and the way back: the connection, the web server and waiting for a free PHP worker.' },
+        Server: { label: 'Server', slug: 'php', color: ['#f47230', '#e76624'], what: 'Request to first byte. The response has no Server-Timing header, so SQL and PHP are not split.' },
+        SQL: { label: 'SQL', slug: 'sql', color: ['#257de0', '#338ced'], what: 'The database queries of the request.' },
+        PHP: { label: 'PHP', slug: 'php', color: ['#f47230', '#e76624'], what: 'Laravel, Livewire and Blade building the HTML, without the queries.' },
+        Download: { label: 'Download', slug: 'download', color: ['#00b894', '#00a888'], what: 'The HTML on its way to the browser.' },
+        Assets: { label: 'Assets', slug: 'assets', color: ['#9ca3af', '#6b7280'], what: 'Waiting for the CSS, JavaScript and fonts the page needs before it is ready.' },
+        JavaScript: { label: 'JavaScript', slug: 'javascript', color: ['#f2a600', '#d28e05'], what: 'Scripts running: mostly Livewire and Alpine starting every component in the page.' },
+        'Parse, style, layout': { label: 'Style and layout', slug: 'layout', color: ['#ee7fac', '#e24d8b'], what: 'The browser parsing the HTML, then styling and laying out every element, on screen or not.' },
     }
 
     // What the page is mostly made of: a table, a form or widgets.
     const pageKind = (c) => (c.rows >= 20 ? 'table' : c.fields >= 10 ? 'form' : c.widgets >= 2 ? 'widgets' : c.rows ? 'table' : c.fields ? 'form' : c.widgets ? 'widgets' : 'any')
-    const advice = (stage, c) => ADVICE[stage][pageKind(c)] || ADVICE[stage].any
 
     function stagesOf(m) {
+        const share = (ms, min) => (ms != null && m.total && ms / m.total >= min ? ms : null)
+        const split = m.sql != null && m.app != null
         const stages = {
-            SQL: m.sql,
-            PHP: m.app != null ? Math.max(0, m.app - (m.sql || 0)) : null,
+            // Small shares of network and asset time are left out: they are not what makes a page slow.
+            Network: split && m.server != null ? share(Math.max(0, m.server - m.app), 0.05) : null,
+            Server: split ? null : m.server,
+            SQL: split ? m.sql : null,
+            PHP: split ? Math.max(0, m.app - m.sql) : null,
             Download: m.download,
-            Assets: m.assets,
+            Assets: share(m.assets, 0.03),
             JavaScript: m.js,
             'Parse, style, layout': m.other,
         }
@@ -161,51 +149,180 @@
         return Object.entries(stages).filter(([, v]) => v != null)
     }
 
-    function verdict(m, c) {
-        const notes = []
-        const stages = stagesOf(m).sort((a, b) => b[1] - a[1])
-        if (stages.length && m.total >= 500) {
-            const [name, ms] = stages[0]
-            notes.push(`<b>Biggest stage: ${esc(name)} (${Math.round((ms / m.total) * 100)}%).</b> ${esc(advice(name, c))}`)
-        } else if (m.total < 500) {
-            notes.push('<b>Fast.</b> Nothing to fix here.')
-        }
-        if (m.repeat) {
-            const [model, relation] = (m.relation || '').split('::')
-            let note = `<b>Possible N+1:</b> <code>${esc(m.repeat)}</code>.`
-            if (relation) {
-                note += ` Each ${esc(model)} loads its <code>${esc(relation)}</code> relation with a query of its own`
-                note += m.source ? `, from <code>${esc(m.source)}</code>.` : '.'
-                note += ` Load them all in one query: <code>->with('${esc(relation)}')</code>`
-                note += c.rows ? `, in a table <code>->modifyQueryUsing(fn ($query) => $query->with('${esc(relation)}'))</code>.` : '.'
-            } else if (m.source) {
-                note += ` It runs from <code>${esc(m.source)}</code>. Run it once outside the loop, or eager load the relation with <code>->with()</code>.`
-            } else {
-                note += ' Eager load the relation with <code>->with()</code>.'
-            }
-            notes.push(note)
-        }
-        const browser = (m.js || 0) + (m.other || 0)
-        if (!c.virtual && settings.suggestVirtualRows && (c.rows >= settings.manyRows || (browser >= settings.slowBrowserMs && c.rows >= 100))) {
-            notes.push(
-                `<b>This time grows with the rows in the page:</b> ${fmtInt(c.rows)} rows of about ${fmtInt(c.perRow)} elements each, ` +
-                    `with about ${fmtInt(c.visible)} on screen. Fewer rows per page fixes it. If users need all of them on one page, ` +
-                    `virtual rows keep only the rows near the screen in the page: ` +
-                    `<a href="https://fasttables.com/?utm_source=filament-performance-profiler&utm_medium=package" target="_blank" rel="noopener">Fast Tables</a> ` +
-                    `(paid, by the author of this profiler) does that for a Filament table with <code>->fast()</code>.`,
-            )
-        }
-        if (c.virtual) {
-            notes.push(`<b>Virtual rows on:</b> ${fmtInt(c.rows)} of ${fmtInt(c.total)} rows are in the page.`)
-        }
-        if (c.polls >= 3) {
-            notes.push(`<b>${fmtInt(c.polls)} polling components:</b> each one sends a request on a timer. Use a longer interval, or <code>->poll(null)</code> / <code>$pollingInterval = null</code> where live numbers are not needed.`)
-        }
-        if (!framesSupported) {
-            notes.push('This browser does not report script time. Use Chrome or Edge to split JavaScript from layout.')
+    // A page that is ready within a second has no stage worth fixing.
+    const biggestStage = (m) => (m.total >= 1000 ? stagesOf(m).sort((a, b) => b[1] - a[1])[0]?.[0] : null)
+
+    // The rows are the cause when there are many of them, or when the browser is slow with at least 100.
+    const rowsAreTheCause = (m, c) => !c.virtual && (c.rows >= settings.manyRows || ((m.js || 0) + (m.other || 0) >= settings.slowBrowserMs && c.rows >= 100))
+
+    const tip = (title, body) => `<li><b>${title}</b> ${body}</li>`
+
+    function virtualRowsTip(m, c) {
+        if (!settings.suggestVirtualRows || !rowsAreTheCause(m, c)) {
+            return []
         }
 
-        return notes
+        return [tip('Keep the rows out of the page.',
+            `If people need all ${fmtInt(c.rows)} rows on one page, virtual rows keep only the rows near the screen in the page (about ${fmtInt(c.visible)} here). ` +
+            `<a href="https://fasttables.com/?utm_source=filament-performance-profiler&utm_medium=package" target="_blank" rel="noopener">Fast Tables</a> ` +
+            `(paid, by the author of this profiler) does that for a Filament table with <code>->fast()</code>.`)]
+    }
+
+    function nPlusOneTip(m, c) {
+        if (!m.repeat) {
+            return []
+        }
+        const [model, relation] = (m.relation || '').split('::')
+        let body = `<code>${esc(m.repeat)}</code>.`
+        if (relation) {
+            body += ` Each ${esc(model)} loads its <code>${esc(relation)}</code> relation with a query of its own`
+            body += m.source ? `, from <code>${esc(m.source)}</code>.` : '.'
+            body += ` Load them all in one query: <code>->with('${esc(relation)}')</code>`
+            body += c.rows ? `, in a table <code>->modifyQueryUsing(fn ($query) => $query->with('${esc(relation)}'))</code>.` : '.'
+        } else if (m.source) {
+            body += ` It runs from <code>${esc(m.source)}</code>. Run it once outside the loop, or eager load the relation with <code>->with()</code>.`
+        } else {
+            body += ' Eager load the relation with <code>->with()</code>.'
+        }
+
+        return [tip('Fix the possible N+1 query.', body)]
+    }
+
+    // How to fix a stage. The advice depends on what the page is made of and on what was measured.
+    function fixes(name, m, c) {
+        const kind = pageKind(c)
+        const fewerRows = tip('Show fewer rows per page.', `This page has ${fmtInt(c.rows)}. Offer small sizes: <code>->paginated([25, 50, 100])</code>.`)
+        const list = {
+            Network: () => [
+                tip('On a remote server, this is mostly distance.', 'Measure on the same network as your users before you change anything.'),
+                tip('On your own machine it should be close to zero.', 'A large number means requests wait for a free PHP worker. With <code>php artisan serve</code>, set <code>PHP_CLI_SERVER_WORKERS=4</code>.'),
+            ],
+            Server: () => [
+                tip('Split it first.', 'The profiler\'s middleware adds a Server-Timing header to every response. A proxy or a cache in front of the app may remove it.'),
+            ],
+            SQL: () => [
+                ...nPlusOneTip(m, c),
+                ...(kind === 'widgets' ? [tip('Cache what the widgets count.', 'Cache the numbers for a minute or more, and lazy load slow widgets so the page does not wait for them.')] : []),
+                tip('Eager load relations.', 'Every relation a column or closure reads should be in <code>->with()</code>. <code>Model::preventLazyLoading()</code> finds the ones you missed.'),
+                tip('Index what you sort, filter and search on.', 'Run the query with <code>EXPLAIN</code> and look for a full table scan.'),
+                ...(kind === 'table' ? [tip('On a very large table, skip the count.', 'Normal pagination counts every row. <code>->paginationMode(PaginationMode::Simple)</code> does not.')] : []),
+            ],
+            PHP: () => ({
+                table: [
+                    tip('Render fewer columns.', 'A hidden column is not rendered: <code>->toggleable(isToggledHiddenByDefault: true)</code> for columns few people read.'),
+                    tip('Keep column closures cheap.', '<code>formatStateUsing()</code>, <code>visible()</code> and the like run for every row. Run no query inside them.'),
+                    ...(c.rows >= 100 ? [fewerRows] : []),
+                ],
+                form: [
+                    tip('Load select options only when needed.', 'Use a search, or <code>->preload()</code> only for short lists.'),
+                    tip('Keep closures cheap.', '<code>->options()</code>, <code>->visible()</code> and the like run on every render.'),
+                    tip('Move rarely used fields away.', 'Put them in a modal or on another page.'),
+                ],
+                widgets: [
+                    tip('Lazy load the widgets.', 'It is the default: each one then renders in its own request.'),
+                    tip('Cache what they compute.', 'A number that changes once a minute does not need a query on every page view.'),
+                ],
+                any: [
+                    tip('Look for slow work in <code>mount()</code>, in closures and in Blade views.', 'Run no query inside a loop.'),
+                ],
+            })[kind].concat([
+                tip('Cache in production.', 'Run <code>php artisan optimize</code> and <code>php artisan filament:optimize</code> in your deploy script, and check that OPcache is on.'),
+                tip('Keep Filament current.', 'v4.12.6 and v5.7.6 made tables and forms render much faster.'),
+            ]),
+            Download: () => [
+                ...(m.bytes > 102400 && m.encoded && m.encoded / m.bytes > 0.9 ? [tip('Turn on compression.', `The HTML arrived uncompressed (${fmtBytes(m.bytes)}). Table HTML repeats itself, so gzip or Brotli makes it much smaller.`)] : []),
+                ...(kind === 'table' && c.rows >= 50 ? [fewerRows, tip('Make each row lighter.', `One row is about ${fmtBytes(m.bytes / c.rows)} of HTML. The Style and layout stage lists what each column adds.`)] : []),
+                ...virtualRowsTip(m, c),
+                ...(m.bytes <= 102400 ? [tip('The page is small.', 'A slow download of a small page is the connection, not the page.')] : []),
+            ],
+            Assets: () => [
+                tip('With <code>php artisan serve</code>, requests wait for each other.', 'Set <code>PHP_CLI_SERVER_WORKERS=4</code>, or use a real local server, before you read the numbers.'),
+                tip('In production, check the cache headers.', 'CSS, JavaScript and fonts should come from the browser cache on the second visit.'),
+            ],
+            JavaScript: () => ({
+                table: [
+                    ...(c.rows >= 50 ? [fewerRows] : []),
+                    tip('Put fewer interactive parts in each row.', `One row starts ${fmtInt(c.componentsPerRow)} Alpine ${c.componentsPerRow === 1 ? 'component' : 'components'}. Copyable text, tooltips, toggles and action groups each add one. Put rare actions on the record page.`),
+                    ...virtualRowsTip(m, c),
+                ],
+                form: [
+                    tip('Use simpler fields.', 'Every select, date picker, editor and repeater item starts its own Alpine component. <code>->native()</code> selects and date pickers start none.'),
+                    tip('Put fewer fields in one page.', 'Collapse or shorten repeaters, and move rarely used fields to a modal.'),
+                ],
+                widgets: [
+                    tip('Show fewer widgets at once.', 'Charts are the heavy ones. Lazy load the widgets below the fold.'),
+                ],
+                any: [
+                    tip('Put fewer interactive parts in the page.', `It starts ${fmtInt(c.components)} Alpine components.`),
+                ],
+            })[kind],
+            'Parse, style, layout': () => ({
+                table: [
+                    ...(c.rows >= 50 ? [fewerRows] : []),
+                    tip('Keep cells simple.', `One row is ${fmtInt(c.perRow)} elements. Plain text is cheaper than a badge, an icon or a tooltip. The list above shows what each column adds.`),
+                    ...virtualRowsTip(m, c),
+                ],
+                form: [
+                    tip('Put fewer fields in one page.', 'Use a wizard, or a modal for the rarely used ones. Tabs do not help: they keep every field in the page.'),
+                ],
+                widgets: [tip('Show fewer widgets at once.', 'Each chart and table is many elements.')],
+                any: [tip('Put fewer elements in the page.', `It has ${fmtInt(c.elements)}.`)],
+            })[kind],
+        }
+
+        return list[name] ? list[name]() : []
+    }
+
+    // What was measured for a stage: [label, value] pairs.
+    function evidence(name, m, c) {
+        const columnRows = c.columns.slice(0, 5).map((col) => [`Column: ${esc(col.name)}`, esc(columnCost(col, c))])
+        const facts = {
+            SQL: () => [
+                ['Queries', esc(m.queries || '–')],
+                ...(m.repeat ? [['Most repeated', `<code>${esc(m.repeat)}</code>`]] : []),
+            ],
+            PHP: () => [
+                ...(m.boot != null ? [['Laravel boot', fmtMs(m.boot)]] : []),
+                ...(c.rows ? [['Table', `${fmtInt(c.rows)} rows × ${fmtInt(c.columns.length)} columns`]] : []),
+                ...(c.fields ? [['Form fields', fmtInt(c.fields)]] : []),
+                ...(c.widgets ? [['Widgets', `${fmtInt(c.widgets)}${c.polls ? `, ${fmtInt(c.polls)} polling` : ''}`]] : []),
+            ],
+            Download: () => [
+                ['HTML', fmtBytes(m.bytes)],
+                ...(m.encoded && m.bytes ? [['Sent as', m.encoded / m.bytes > 0.9 ? `${fmtBytes(m.encoded)}, not compressed` : `${fmtBytes(m.encoded)}, compressed`]] : []),
+                ...(c.rows >= 20 && m.bytes ? [['Per row', `about ${fmtBytes(m.bytes / c.rows)}`]] : []),
+            ],
+            JavaScript: () => [
+                ['Alpine components', `${fmtInt(c.components)}${c.rows ? ` (${fmtInt(c.componentsPerRow)} per row)` : ''}`],
+                ...((m.topScripts || []).length ? [['Longest scripts', esc(m.topScripts.map(([n, ms]) => `${n} ${fmtMs(ms)}`).join(', '))]] : []),
+            ],
+            'Parse, style, layout': () => [
+                ['DOM elements', `${fmtInt(c.elements)}${c.rows ? ` (${fmtInt(c.perRow)} per row)` : ''}`],
+                ...(c.rows ? [['Rows', c.virtual ? `${fmtInt(c.rows)} of ${fmtInt(c.total)} in the page, ${fmtInt(c.visible)} on screen` : `${fmtInt(c.rows)} in the page, ${fmtInt(c.visible)} on screen`]] : []),
+                ...columnRows,
+            ],
+        }
+
+        return facts[name] ? facts[name]() : []
+    }
+
+    // Notes that belong to the page, not to one stage.
+    function notes(m, c) {
+        const list = []
+        if (m.total < 1000) {
+            list.push('<b>Fast.</b> Nothing to fix here. Open a stage to see what it measured.')
+        }
+        if (c.virtual) {
+            list.push(`<b>Virtual rows on:</b> ${fmtInt(c.rows)} of ${fmtInt(c.total)} rows are in the page.`)
+        }
+        if (c.polls >= 3) {
+            list.push(`<b>${fmtInt(c.polls)} polling components:</b> each one sends a request on a timer. Use a longer interval, or <code>->poll(null)</code> / <code>$pollingInterval = null</code> where live numbers are not needed.`)
+        }
+        if (!framesSupported) {
+            list.push('This browser does not report script time. Use Chrome or Edge to split JavaScript from layout.')
+        }
+
+        return list
     }
 
     function measureLoad() {
@@ -241,6 +358,7 @@
             source: st.source?.description,
             download: nav.responseEnd - nav.responseStart,
             bytes: nav.decodedBodySize,
+            encoded: nav.encodedBodySize,
             assets,
             js,
             other: js == null ? browser : Math.max(0, browser - js - (assets || 0)),
@@ -295,12 +413,15 @@
             source: st.source?.description,
                         download: entry ? entry.responseEnd - entry.responseStart : null,
                         bytes: entry?.decodedBodySize,
+                        encoded: entry?.encodedBodySize,
                         js: null,
                         other: browser,
                         counts: counts(),
                         pending: framesSupported,
                     }
                     state.updates.unshift(update)
+                    // The open and closed rows are kept by position: forget them when the list moves.
+                    Object.keys(state.expanded).filter((k) => /^(update:|u\d)/.test(k)).forEach((k) => delete state.expanded[k])
                     // Long-frame entries arrive a little later than the frames themselves.
                     if (framesSupported) {
                         whenQuiet(() => {
@@ -339,7 +460,7 @@
             '| Filament Performance Profiler | |',
             '|---|---:|',
             `| Ready after | ${fmtMs(m.total)} |`,
-            ...stagesOf(m).map(([name, ms]) => `| ${name} | ${fmtMs(ms)} (${Math.round((ms / m.total) * 100)}%) |`),
+            ...stagesOf(m).map(([name, ms]) => `| ${STAGES[name].label} | ${fmtMs(ms)} (${Math.round((ms / m.total) * 100)}%) |`),
             `| HTML | ${fmtBytes(m.bytes)} |`,
             ...(c.rows ? [`| Rows in the page | ${fmtInt(c.rows)}${c.virtual ? ` of ${fmtInt(c.total)}` : ''} |`] : []),
             ...(c.fields ? [`| Form fields | ${fmtInt(c.fields)} |`] : []),
@@ -360,85 +481,148 @@
 
     const root = host.attachShadow({ mode: 'open' })
 
-    function row(label, value, hint = '') {
-        return `<tr><th>${esc(label)}</th><td>${esc(value)}${hint ? ` <span class="dim">${esc(hint)}</span>` : ''}</td></tr>`
-    }
+    const pct = (ms, m) => (ms == null || !m.total ? 0 : Math.round((ms / m.total) * 100))
+    const level = (total) => (total == null ? 'wait' : total < 1000 ? 'good' : total < 3000 ? 'ok' : 'bad')
+    const LEVELS = { good: 'Fast', ok: 'OK', bad: 'Slow', wait: 'Measuring' }
 
-    function block(m) {
+    // One measurement (the page load or a Livewire update): the total, a bar of the stages, and a
+    // row per stage that opens what was measured and how to fix it.
+    function measurement(m, id, dark) {
         const c = m.counts
-        const pct = (ms) => (ms == null || !m.total ? '' : `${Math.round((ms / m.total) * 100)}%`)
-        let html = '<table>'
-        html += row('Ready after', fmtMs(m.total))
-        html += row('Server', fmtMs(m.server), m.boot != null ? `boot ${fmtMs(m.boot)}` : 'no Server-Timing header')
-        if (m.sql != null) {
-            html += row('  SQL', fmtMs(m.sql), `${m.queries} · ${pct(m.sql)}`)
-            html += row('  PHP', fmtMs(Math.max(0, m.app - m.sql)), pct(Math.max(0, m.app - m.sql)))
+        const stages = stagesOf(m)
+        const biggest = biggestStage(m)
+        const color = (name) => STAGES[name].color[dark ? 1 : 0]
+        const label = (name) => (name === 'Parse, style, layout' && m.js == null ? 'Browser' : STAGES[name].label)
+        const isOpen = (name) => state.expanded[`${id}:${name}`] ?? (id === 'load' && name === biggest)
+
+        let html = '<div class="bar" role="img" aria-label="The stages of the wait, in order">'
+        html += stages.filter(([, ms]) => ms > 0).map(([name, ms]) =>
+            `<button class="seg" data-stage="${esc(`${id}:${name}`)}" style="flex-grow:${Math.max(ms, m.total / 200)};background:${color(name)}" title="${esc(label(name))}: ${fmtMs(ms)} (${pct(ms, m)}%)" aria-label="${esc(label(name))}: ${fmtMs(ms)}"></button>`).join('')
+        html += '</div><div class="stages">'
+        for (const [name, ms] of stages) {
+            const open = isOpen(name)
+            html += `<button class="stage${open ? ' open' : ''}" data-stage="${esc(`${id}:${name}`)}" aria-expanded="${open}">`
+                + `<i style="background:${color(name)}"></i><span class="name">${esc(label(name))}${name === biggest ? ' <em>biggest</em>' : ''}</span>`
+                + `<span class="track"><span style="width:${pct(ms, m)}%;background:${color(name)}"></span></span>`
+                + `<span class="time">${fmtMs(ms)}</span><span class="share">${pct(ms, m)}%</span><span class="chev" aria-hidden="true">${open ? '−' : '+'}</span></button>`
+            if (open) {
+                const facts = evidence(name, m, c)
+                const tips = fixes(name, m, c)
+                html += `<div class="detail"><p class="what">${esc(STAGES[name].what)}</p>`
+                if (facts.length) {
+                    html += `<table>${facts.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>`
+                }
+                if (tips.length) {
+                    html += `<h5>${ms / m.total >= 0.2 && m.total >= 1000 ? 'How to fix it' : 'If this stage gets slow'}</h5><ul>${tips.join('')}</ul>`
+                }
+                if (settings.guideUrl) {
+                    html += `<a class="guide" href="${esc(settings.guideUrl)}/${STAGES[name].slug}?utm_source=filament-performance-profiler&utm_medium=package" target="_blank" rel="noopener">Guide: fix a slow ${esc(label(name))} stage →</a>`
+                }
+                html += '</div>'
+            }
         }
-        html += row('Download', fmtMs(m.download), `${fmtBytes(m.bytes)} · ${pct(m.download)}`)
-        if (m.assets != null) {
-            html += row('Assets', fmtMs(m.assets), `CSS, JS, fonts · ${pct(m.assets)}`)
-        }
-        if (m.js != null) {
-            const top = (m.topScripts || []).map(([n, ms]) => `${n} ${fmtMs(ms)}`).join(', ')
-            html += row('JavaScript', fmtMs(m.js), [pct(m.js), top].filter(Boolean).join(' · '))
-        }
-        html += row(m.js != null ? 'Parse, style, layout' : 'Browser', fmtMs(m.other), pct(m.other))
-        if (c.rows) {
-            html += row('Rows in the page', c.virtual ? `${fmtInt(c.rows)} of ${fmtInt(c.total)}` : fmtInt(c.rows), `${fmtInt(c.visible)} on screen`)
-        }
-        if (c.fields) {
-            html += row('Form fields', fmtInt(c.fields))
-        }
-        if (c.widgets) {
-            html += row('Widgets', fmtInt(c.widgets), c.polls ? `${fmtInt(c.polls)} polling` : '')
-        }
-        html += row('DOM elements', fmtInt(c.elements), c.rows ? `${fmtInt(c.perRow)} per row` : '')
-        html += row('Alpine components', fmtInt(c.components), c.rows ? `${fmtInt(c.componentsPerRow)} per row` : '')
-        html += '</table>'
-        if (c.columns.length) {
-            html += '<h5>One row, by column</h5><table>'
-            html += c.columns.slice(0, 5).map((col) => row(col.name, columnCost(col, c))).join('')
-            html += '</table>'
-        }
-        html += verdict(m, c).map((n) => `<p>${n}</p>`).join('')
+        html += '</div>'
+        html += notes(m, c).map((n) => `<p class="note">${n}</p>`).join('')
 
         return html
+    }
+
+    function summary(m) {
+        const c = m.counts
+        const parts = [
+            c.rows ? `${fmtInt(c.rows)}${c.virtual ? ` of ${fmtInt(c.total)}` : ''} rows` : null,
+            c.fields ? `${fmtInt(c.fields)} form fields` : null,
+            c.widgets ? `${fmtInt(c.widgets)} widgets` : null,
+            `${fmtInt(c.elements)} elements`,
+            `${fmtInt(c.components)} Alpine components`,
+            m.bytes ? `${fmtBytes(m.bytes)} of HTML` : null,
+        ]
+
+        return parts.filter(Boolean).join(' · ')
     }
 
     function render() {
         const m = state.load
         const latest = state.updates[0] || m
         const total = latest ? latest.total : null
-        const level = total == null ? 'wait' : total < 1000 ? 'good' : total < 3000 ? 'ok' : 'bad'
+        const dark = document.documentElement.classList.contains('dark')
         const label = total == null ? 'Profiling…' : `${fmtMs(total)}${latest.counts.rows ? ` · ${fmtInt(latest.counts.rows)} rows` : ''}`
+        const scroll = root.querySelector('.panel')?.scrollTop || 0
         let panel = ''
         if (state.open) {
-            panel = '<div class="panel"><header><b>Filament Performance Profiler</b><span><button data-copy>Copy as Markdown</button> <button data-close>Close</button></span></header>'
-            panel += m ? `<h4>Page load${state.navigated ? ' <span class="dim">(first page; counts are current)</span>' : ''}</h4>${block(m)}` : '<p>Measuring the page load…</p>'
-            for (const u of state.updates) {
-                panel += `<h4>Livewire update <span class="dim">${u.at.toLocaleTimeString()}</span></h4>${block(u)}`
+            panel = '<div class="panel" role="dialog" aria-label="Filament Performance Profiler"><header><b>Filament Performance Profiler</b><span><button data-copy>Copy as Markdown</button> <button data-close aria-label="Close">Close</button></span></header>'
+            if (m) {
+                panel += `<div class="hero"><span class="total">${fmtMs(m.total)}</span><span class="chip ${level(m.total)}">${LEVELS[level(m.total)]}</span>`
+                    + `<span class="kind">Page load${state.navigated ? ' (first page; counts are current)' : ''}</span></div>`
+                    + `<p class="summary">${esc(summary(m))}</p>${measurement(m, 'load', dark)}`
+            } else {
+                panel += '<p class="note">Measuring the page load…</p>'
             }
+            state.updates.forEach((u, i) => {
+                const open = state.expanded[`update:${i}`] ?? false
+                panel += `<button class="update${open ? ' open' : ''}" data-stage="update:${i}" aria-expanded="${open}">`
+                    + `<span class="name">Livewire update <span class="dim">${u.at.toLocaleTimeString()}</span></span>`
+                    + `<span class="time">${fmtMs(u.total)}</span><span class="chip ${level(u.total)}">${LEVELS[level(u.total)]}</span><span class="chev" aria-hidden="true">${open ? '−' : '+'}</span></button>`
+                if (open) {
+                    panel += measurement(u, `u${i}`, dark)
+                }
+            })
             panel += '</div>'
         }
         root.innerHTML = `<style>
             :host { all: initial; }
             * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, sans-serif; }
-            .wrap { position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-            .badge { border: 0; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; color: #fff; cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
+            .wrap { --bg: #ffffff; --fg: #111827; --muted: #6b7280; --line: #e5e7eb; --soft: #f3f4f6; --code: #b45309; --link: #6d28d9;
+                position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+            .wrap.dark { --bg: #111827; --fg: #e5e7eb; --muted: #9ca3af; --line: #253044; --soft: #1f2937; --code: #fcd34d; --link: #67e8f9; }
+            button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+            button:focus-visible, a:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+            .badge { border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .25); }
             .good { background: #15803d; } .ok { background: #b45309; } .bad { background: #b91c1c; } .wait { background: #374151; }
-            .panel { width: min(440px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; background: #111827; color: #e5e7eb; border-radius: 12px; padding: 12px 14px; font-size: 12px; line-height: 1.45; box-shadow: 0 8px 30px rgb(0 0 0 / .35); }
-            header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 13px; }
-            header button { background: #374151; color: #e5e7eb; border: 0; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
-            h4 { margin: 12px 0 4px; font-size: 12px; color: #fff; }
-            h5 { margin: 8px 0 2px; font-size: 11px; font-weight: 600; color: #d1d5db; }
+            .panel { width: min(460px, calc(100vw - 32px)); max-height: min(80vh, 760px); overflow: auto; background: var(--bg); color: var(--fg);
+                border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 16px; font-size: 12.5px; line-height: 1.5; box-shadow: 0 12px 36px rgb(0 0 0 / .3); }
+            header { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+            header button { background: var(--soft); border-radius: 6px; padding: 3px 8px; font-size: 11px; }
+            .hero { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+            .total { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+            .chip { border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 600; color: #fff; }
+            .kind, .summary, .dim { color: var(--muted); }
+            .kind { margin-left: auto; }
+            .summary { margin: 6px 0 0; }
+            .bar { display: flex; gap: 2px; height: 12px; margin: 14px 0 6px; }
+            .seg { min-width: 3px; flex-basis: 0; border-radius: 3px; }
+            .stage, .update { display: grid; grid-template-columns: 10px 1fr 84px 58px 38px 14px; align-items: center; gap: 8px; width: 100%; padding: 7px 6px; border-radius: 6px; }
+            .update { grid-template-columns: 1fr auto auto 14px; margin-top: 10px; border-top: 1px solid var(--line); border-radius: 0; padding: 12px 6px 6px; }
+            .stage:hover, .stage.open { background: var(--soft); }
+            .stage i { width: 10px; height: 10px; border-radius: 3px; }
+            .name { font-weight: 600; }
+            .name em { margin-left: 6px; font-style: normal; font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+            .track { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+            .stage:hover .track, .stage.open .track { background: var(--line); }
+            .track span { display: block; height: 100%; border-radius: 0 3px 3px 0; min-width: 2px; }
+            .time, .share { text-align: right; font-variant-numeric: tabular-nums; }
+            .share, .chev { color: var(--muted); }
+            .chev { text-align: center; }
+            .detail { margin: 2px 0 8px 6px; padding: 4px 0 4px 16px; border-left: 2px solid var(--line); }
+            .what { margin: 4px 0 6px; color: var(--muted); }
+            h5 { margin: 10px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
             table { width: 100%; border-collapse: collapse; }
-            th { text-align: left; font-weight: 400; color: #9ca3af; white-space: pre; padding: 1px 8px 1px 0; vertical-align: top; }
+            th { text-align: left; font-weight: 400; color: var(--muted); padding: 1px 12px 1px 0; vertical-align: top; white-space: nowrap; }
             td { text-align: right; padding: 1px 0; }
-            .dim { color: #9ca3af; }
+            ul { margin: 0; padding: 0; list-style: none; }
+            li { margin: 0 0 7px; padding-left: 14px; position: relative; }
+            li::before { content: '→'; position: absolute; left: 0; color: var(--muted); }
             p { margin: 8px 0 0; }
-            code { font-family: ui-monospace, monospace; font-size: 11px; color: #fcd34d; word-break: break-all; }
-            a { color: #67e8f9; }
-        </style><div class="wrap">${panel}<button class="badge ${level}" data-toggle title="Filament Performance Profiler">⏱ ${esc(label)}</button></div>`
+            .note { padding: 0 6px; }
+            code { font-family: ui-monospace, monospace; font-size: 11px; color: var(--code); word-break: break-word; }
+            a { color: var(--link); }
+            .guide { display: inline-block; margin-top: 2px; font-weight: 600; text-decoration: none; }
+            .guide:hover { text-decoration: underline; }
+        </style><div class="wrap${dark ? ' dark' : ''}">${panel}<button class="badge ${level(total)}" data-toggle title="Filament Performance Profiler" aria-expanded="${state.open}">⏱ ${esc(label)}</button></div>`
+        const next = root.querySelector('.panel')
+        if (next) {
+            next.scrollTop = scroll
+        }
     }
 
     root.addEventListener('click', (event) => {
@@ -451,6 +635,11 @@
             localStorage.setItem('filament-performance-profiler.open', state.open ? '1' : '0')
             render()
         }
+        if (target.hasAttribute('data-stage')) {
+            const key = target.getAttribute('data-stage')
+            state.expanded[key] = target.classList.contains('seg') ? true : target.getAttribute('aria-expanded') !== 'true'
+            render()
+        }
         if (target.hasAttribute('data-copy')) {
             navigator.clipboard?.writeText(markdown()).then(() => {
                 target.textContent = 'Copied'
@@ -458,6 +647,15 @@
             })
         }
     })
+    root.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && state.open) {
+            state.open = false
+            localStorage.setItem('filament-performance-profiler.open', '0')
+            render()
+        }
+    })
+    // Follow the panel's light and dark mode.
+    new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
 
     render()
     const start = () => whenQuiet(measureLoad, 0)

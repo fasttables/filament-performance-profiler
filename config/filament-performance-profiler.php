@@ -29,4 +29,8 @@ return [
     // Mention virtual rows (Fast Tables, a paid plugin by the same author) when the rows are the problem.
     'suggest_virtual_rows' => true,
 
+    // Each stage links to a guide on how to fix it: this address plus /sql, /php, /download,
+    // /javascript or /layout. Point it at your own documentation, or set null to hide the links.
+    'guide_url' => 'https://fasttables.com/profiler/fix',
+
 ];

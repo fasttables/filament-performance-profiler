@@ -58,6 +58,7 @@ class PerformanceProfilerServiceProvider extends PackageServiceProvider
                     'manyRows' => (int) config('filament-performance-profiler.many_rows', 300),
                     'slowBrowserMs' => (int) config('filament-performance-profiler.slow_browser_ms', 3000),
                     'suggestVirtualRows' => (bool) config('filament-performance-profiler.suggest_virtual_rows', true),
+                    'guideUrl' => rtrim((string) config('filament-performance-profiler.guide_url', 'https://fasttables.com/profiler/fix'), '/'),
                 ],
             ])->render() : '',
         );

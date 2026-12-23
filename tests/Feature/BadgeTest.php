@@ -23,7 +23,16 @@ it('passes the settings to the badge', function () {
         'manyRows' => 50,
         'slowBrowserMs' => 3000,
         'suggestVirtualRows' => true,
+        'guideUrl' => 'https://fasttables.com/profiler/fix',
     ]);
+});
+
+it('hides the guide links when guide_url is null', function () {
+    config(['filament-performance-profiler.guide_url' => null]);
+
+    preg_match('/data-settings="([^"]+)"/', $this->get('/admin/login')->getContent(), $match);
+
+    expect(json_decode(html_entity_decode($match[1]), true)['guideUrl'])->toBe('');
 });
 
 it('shows the badge and timings on a table page', function () {
