@@ -1,13 +1,14 @@
 # Filament Performance Profiler
 
 Find out why a Filament page is slow. Install it, reload the page, and a badge in the corner shows the wait split
-into SQL, PHP, download, assets, JavaScript and layout, with the rows, columns, form fields and Alpine components
-that cause it. It also times every Livewire update (sorting, filtering, paging, saving) and finds N+1 queries, with
+into five stages: SQL, PHP, download, JavaScript, and style and layout. Click a stage to see what was measured and
+how to fix it. It also times every Livewire update (sorting, filtering, paging, saving) and finds N+1 queries, with
 the relation and the line of your code that runs them.
 
-It works on every panel page: tables, forms, dashboards and custom pages. Filament 4 and 5.
+It works on every panel page: tables, forms, dashboards and custom pages. The advice changes with the page: a table,
+a form and a dashboard have different fixes. Filament 4 and 5.
 
-![The profiler on a native Filament table with 1,000 rows: ready after 11.3 seconds, 61% of it JavaScript](art/native.png)
+![The profiler on a native Filament table with 1,000 rows: the total, a bar of the stages, and the JavaScript stage open with its fixes](art/native.png)
 
 **[Try it on a live panel](https://demo.fasttables.com/performance/1000-rows?native=1)**: the profiler runs on the
 Fast Tables demo. Open the 1,000-row table and read the badge in the corner. No install needed.
@@ -32,13 +33,21 @@ That's all. It runs only when `APP_ENV=local`, on every Filament panel. No plugi
 | **DOM elements, Alpine components** | Counted in the page, with the count per table row |
 | **One row, by column** | The elements and Alpine components each column adds to one row, biggest first |
 
-Under the numbers, a short verdict names the biggest stage and what usually fixes it. The advice depends on the page:
-a table, a form and a dashboard have different fixes.
+### Open a stage
+
+The biggest stage is marked and open when the page takes more than a second. Each stage opens to show:
+
+- **What was measured**: the query count, the size of the HTML and whether it was compressed, the Alpine components
+  per row, the scripts that ran longest, the elements each column adds to a row.
+- **How to fix it**: short steps with the code to use. They depend on what the page is made of and on the numbers.
+- **A guide link** to a longer article about that stage.
+
+Stages that are a small share of the wait (network time, waiting for assets) only show when they matter.
 
 ### N+1 queries
 
 The query that ran most often is shown when it ran 10 or more times in one request. When a lazy-loaded relation
-caused it, the verdict names the model, the relation and the line of your code, and shows the fix:
+caused it, the SQL stage names the model, the relation and the line of your code, and shows the fix:
 
 > **Possible N+1:** `1000x select * from 'suppliers' where 'suppliers'.'id' = ? limit 1`. Each Product loads its
 > `supplier` relation with a query of its own, from `app/Filament/Resources/ProductResource.php:55`. Load them all
@@ -70,8 +79,9 @@ php artisan vendor:publish --tag=filament-performance-profiler-config
 | `show_queries` | `env('FILAMENT_PROFILER_SHOW_QUERIES', true)` | `false` leaves the repeated query, its relation and source line out of the header. For a server other people can reach. |
 | `row_selector` | `.fi-ta-row` | The element of one table row |
 | `repeated_query_threshold` | `10` | How often one query must run to be reported |
-| `many_rows`, `slow_browser_ms` | `300`, `3000` | When the verdict says the time grows with the rows |
+| `many_rows`, `slow_browser_ms` | `300`, `3000` | When the fixes mention virtual rows |
 | `suggest_virtual_rows` | `true` | Mention virtual rows (see below) when the rows are the problem |
+| `guide_url` | `https://fasttables.com/profiler/fix` | Where the guide link of each stage goes (plus `/sql`, `/php`, `/download`, `/javascript`, `/layout`). Use your own documentation, or `null` to hide the links. |
 
 ## Notes
 
@@ -83,14 +93,14 @@ php artisan vendor:publish --tag=filament-performance-profiler-config
 
 ## Many rows on one page?
 
-When the verdict says the time grows with the rows, fewer rows per page is the free fix. If users need all the rows on
+When the rows are the cause of the wait, fewer rows per page is the free fix. If users need all the rows on
 one page, [Fast Tables](https://fasttables.com/?utm_source=filament-performance-profiler&utm_medium=readme) (a paid plugin by the
 same author) keeps only the rows near the screen in the page: add `->fast()` to the table. Set
-`suggest_virtual_rows` to `false` to remove this hint from the verdict.
+`suggest_virtual_rows` to `false` to remove this hint from the fixes.
 
 The same 1,000 rows with `->fast()`, measured by the profiler on the [live demo](https://demo.fasttables.com/performance/1000-rows):
 
-![The profiler on the same table with virtual rows: ready after 358 ms, 13 of 1,000 rows in the page](art/fast.png)
+![The profiler on the same table with virtual rows: rated fast, with 15 of 1,000 rows in the page](art/fast.png)
 
 ## Development
 
