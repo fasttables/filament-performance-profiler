@@ -244,11 +244,10 @@ it('lists, shows and clears measurements from the command line', function () {
     sendReport();
 
     $this->artisan('filament-profiler:list')->expectsOutputToContain('/admin/orders?page=1')->assertSuccessful();
-    $this->artisan('filament-profiler:show')
-        ->expectsOutputToContain('Ready after 11.3 s (slow)')
-        ->expectsOutputToContain('[many-rows]')
-        ->expectsOutputToContain('The biggest stage is JavaScript')
-        ->assertSuccessful();
+    // One expectation per run: Laravel 12 matches only one of several against a single write.
+    foreach (['Ready after 11.3 s (slow)', '[many-rows]', 'The biggest stage is JavaScript'] as $text) {
+        $this->artisan('filament-profiler:show')->expectsOutputToContain($text)->assertSuccessful();
+    }
     $this->artisan('filament-profiler:show', ['--url' => '/admin/products'])->assertFailed();
     $this->artisan('filament-profiler:compare')->expectsOutputToContain('Only one page load')->assertFailed();
     $this->artisan('filament-profiler:guide', ['stage' => 'javascript'])->expectsOutputToContain('# Fix guide: JavaScript')->assertSuccessful();
