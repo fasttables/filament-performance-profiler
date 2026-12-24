@@ -37,7 +37,7 @@ What we measured at 1,000 rows (whole wait, then the JavaScript stage). Start: 4
 | No row actions | 2.1 s | 0.9 s |
 | One plain action, not three in a group | 2.7 s | 1.2 s |
 | Three plain actions, not a group | 4.0 s | 2.0 s |
-| Three of seven columns hidden | 3.5 s | 1.8 s |
+| Three of seven columns hidden | 3.5 s | 2.0 s |
 | No `->copyable()` | 4.0 s | 2.1 s |
 | No `->badge()` | 4.2 s | 2.2 s |
 
