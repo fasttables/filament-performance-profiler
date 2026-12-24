@@ -82,6 +82,59 @@ php artisan vendor:publish --tag=filament-performance-profiler-config
 | `many_rows`, `slow_browser_ms` | `300`, `3000` | When the fixes mention virtual rows |
 | `suggest_virtual_rows` | `true` | Mention virtual rows (see below) when the rows are the problem |
 | `guide_url` | `https://fasttables.com/profiler/fix` | Where the guide link of each stage goes (plus `/sql`, `/php`, `/download`, `/javascript`, `/layout`). Use your own documentation, or `null` to hide the links. |
+| `store` | `env('FILAMENT_PROFILER_STORE')` | Empty: measurements are stored only when `APP_ENV=local`. See "For AI coding agents". |
+| `store_limit` | `100` | How many measurements to keep |
+| `slow_query_ms` | `100` | A query at least this slow is stored with the line of app code it came from |
+
+## For AI coding agents
+
+Three of the five stages happen in the browser, so an agent cannot measure a page from the command line. The badge
+does the measuring; the agent reads the result. On a local environment (`APP_ENV=local`) the profiler keeps the last
+100 measurements in `storage/app/filament-performance-profiler`.
+
+```bash
+php artisan filament-profiler:list                 # what is stored
+php artisan filament-profiler:show                 # the latest page load, with findings
+php artisan filament-profiler:show --url=/admin/orders --json
+php artisan filament-profiler:compare              # the last two loads of the latest page
+php artisan filament-profiler:compare id1,id2,id3 id4,id5,id6   # medians, before and after
+php artisan filament-profiler:guide sql            # the fix guide for a stage
+php artisan filament-profiler:clear
+```
+
+A measurement names its biggest stage and lists findings with stable codes (`n-plus-one`, `slow-query`, `many-rows`,
+`components-per-row`, ...). Each code is a heading in the fix guide of its stage. The guides are in the package, so
+they match the installed version and need no network.
+
+### Laravel Boost
+
+With [Laravel Boost](https://github.com/laravel/boost), run `php artisan boost:install` (or `boost:update`). Boost
+picks up this package's guideline and its `filament-performance-profiling` skill: the agent then reads the measurement
+before it changes code, fixes the biggest stage, and reports a speed-up only from a comparison.
+
+### MCP server
+
+With [laravel/mcp](https://github.com/laravel/mcp) 1.4 or later installed, the package registers a local server with
+four read-only tools: `get-measurement`, `list-measurements`, `compare-measurements` and `get-fix-guide`.
+
+```json
+{
+    "mcpServers": {
+        "filament-profiler": {
+            "command": "php",
+            "args": ["artisan", "mcp:start", "filament-profiler"]
+        }
+    }
+}
+```
+
+### What is stored
+
+Timings, counts, column labels, script file names and the page address, sent by the badge to a same-origin route.
+The slowest and the repeated SQL statements come from the server as Laravel logs them (`?` in place of bound
+values), and only when
+`show_queries` is on. Set `FILAMENT_PROFILER_STORE=false` to store nothing, or `true` to store outside a local
+environment. Do not turn it on for a server other people can reach.
 
 ## Notes
 

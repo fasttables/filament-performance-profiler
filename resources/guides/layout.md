@@ -10,9 +10,9 @@ This stage is the browser parsing the HTML, then styling and laying out every el
 
 ## `heavy-rows`
 
-One row of our test table (six columns, a checkbox and a group of row actions) is 68 elements.
+One row of our test table (7 columns, a checkbox and a group of three row actions) is 45 elements. At 1,000 rows that is 45,000 elements and 0.7 s of style and layout.
 
-1. **Look at the biggest column first** (`page.columns`). In our test table the actions column is 46% of the row.
+1. **Look at the biggest column first** (`page.columns`). In our test table the three row actions are 20 of the 45 elements.
 2. **Plain text is cheapest.** A badge, an icon, a tooltip, a description line under the text and a copy button each add several elements, in every row. Keep them where they carry meaning.
 3. **Fewer row actions**, or move rare ones to the record page.
 4. **Remove the bulk-select checkbox** on tables with no bulk actions: a table without bulk actions renders no checkbox column.

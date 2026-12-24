@@ -6,13 +6,13 @@ On a local machine the connection is not the limit, so a long download there mea
 
 ## Confirm
 
-- `html.bytes`: the size of the HTML. Above 1 MB is large. A 1,000-row table can be 10 to 20 MB.
+- `html.bytes`: the size of the HTML. Above 1 MB is large. Our test table is 0.4 MB at 25 rows, 1.2 MB at 100 rows and 10 MB at 1,000 rows.
 - `html.compressed`: false means the server sent it without gzip or Brotli.
-- Bytes for each row (`html.bytes / rows`). In our test table with six columns, a checkbox and row actions, one row is about 19 KB.
+- Bytes for each row (`html.bytes / rows`). In our test table (7 columns, a checkbox, three row actions) one row is about 10 KB. The three row actions are half of that.
 
 ## `uncompressed-html`
 
-Table HTML repeats itself, so it compresses to a small fraction. Turn compression on in the web server for `text/html` (and JSON, for Livewire updates).
+Table HTML repeats itself, so it compresses to a small fraction. Our 10 MB page of 1,000 rows is 217 KB with gzip and 109 KB with Brotli. The 1.2 MB page of 100 rows is 47 KB with gzip. Turn compression on in the web server for `text/html` (and JSON, for Livewire updates).
 
 Nginx:
 
@@ -31,7 +31,7 @@ Compression makes the transfer smaller. The browser still has to parse the full 
 The size is rows times the HTML of one row.
 
 1. **Fewer rows per page**: `$table->paginated([25, 50, 100])`. Half the rows is half the HTML.
-2. **Lighter rows.** `page.columns` lists the elements each column adds to one row, the biggest first. Usual causes: a group of row actions (each action is a button with an icon and its own markup), badges, icons, tooltips, and the bulk-select checkbox.
+2. **Lighter rows.** `page.columns` lists the elements each column adds to one row, the biggest first. Usual causes: row actions (each action is a button with an icon and its own markup; without them our 1,000-row page is 4.8 MB, not 10 MB), badges, icons, tooltips, and the bulk-select checkbox.
 3. **Fewer columns**: `->toggleable(isToggledHiddenByDefault: true)` for columns few people read.
 4. **Lazy loading does not make it smaller.** `$table->lazyLoaded()` (named `deferLoading()` in older versions) shows the page first and loads the table in a second request. The page appears sooner; the rows take the same time.
 

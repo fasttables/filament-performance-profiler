@@ -5,7 +5,7 @@ description: Find and fix what makes a Filament page slow, with measurements fro
 
 # Filament performance profiling
 
-A slow Filament page is slow in one of five stages, and the fix for one stage does nothing for the others. The usual guess is the database. Measured pages often show something else: a 1,000-row table can spend 1% of its wait in SQL and 60% in JavaScript. So measure first.
+A slow Filament page is slow in one of five stages, and the fix for one stage does nothing for the others. The usual guess is the database. Measured pages often show something else: a 1,000-row table can spend under 1% of its wait in SQL and more than half in JavaScript. So measure first.
 
 The profiler badge measures every page load in the developer's browser and stores it. You read the measurements; you cannot take one from the command line, because three of the five stages happen in the browser.
 
@@ -55,7 +55,7 @@ With the MCP server (`php artisan mcp:start filament-profiler`) the same steps a
 | SQL | One slow statement | Index for the sort and filter; simple pagination to skip the count |
 | PHP | Rows times columns times actions | Update Filament, fewer rows per page, fewer columns and row actions |
 | Download | Megabytes of HTML | Compression on the server, fewer and lighter rows |
-| JavaScript | Hundreds of rows, each starting Alpine components | Smaller page sizes, fewer interactive parts per row |
+| JavaScript | Hundreds of rows, each starting Alpine components | Smaller page sizes, fewer row actions |
 | Style and layout | Tens of thousands of elements | Fewer rows, simpler cells |
 
 ## Rules

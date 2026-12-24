@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 - 2026-12-24
+
+- For AI coding agents: the badge stores each measurement on a local environment, so an agent can read what the
+  browser measured.
+- Artisan commands: `filament-profiler:list`, `show`, `compare`, `guide` and `clear`, each with `--json`.
+- Findings with stable codes (`n-plus-one`, `slow-query`, `many-rows`, ...) and a fix guide for each stage, in the
+  package. The guides give measured results of each fix.
+- An MCP server (`php artisan mcp:start filament-profiler`, needs laravel/mcp 1.4 or later) with four read-only
+  tools.
+- A Laravel Boost guideline and skill.
+- The five slowest queries of a request are stored, with the line of app code for slow ones (`slow_query_ms`).
+- `store` (`FILAMENT_PROFILER_STORE`) and `store_limit`.
+
 ## 1.1.0 - 2026-12-23
 
 - New panel: the total with a rating, one bar of the stages, and a row per stage. Click a stage to see what was

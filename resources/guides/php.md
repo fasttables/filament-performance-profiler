@@ -7,7 +7,7 @@ When the result says `server` and not `php` and `sql`, the response had no Serve
 ## Confirm
 
 - `boot_ms`: time before the page starts to render. See `slow-boot`.
-- `rows` times the number of columns: the cells rendered. A table of 50 rows renders in tens of milliseconds on a current Filament. A table of 1,000 rows with actions takes a second or more.
+- `rows` times the number of columns: the cells rendered. In our test table (7 columns, three row actions), PHP took 0.06 s for 25 rows and 0.6 to 0.7 s for 1,000 rows.
 - A fast page that becomes slow only for one resource: look at that resource's closures.
 
 ## `slow-boot`
@@ -29,13 +29,17 @@ php -r "var_dump((bool) ini_get('opcache.enable'));"
 
 On a development machine do not cache: new components and config changes are then not picked up. A slow boot in development is normal with Xdebug on (turn it off to measure) or with many service providers.
 
+## An N+1 shows here too
+
+A lazy-loaded relation costs a query and a model for each row. The query time is in the SQL stage, the rest is here. In our test table on MySQL, eager loading one relation took the PHP stage of a 1,000-row page from 1.7 s to 0.6 s. If `queries` is close to `rows`, fix that first: see `n-plus-one` in the SQL guide.
+
 ## Render less
 
 1. **Update Filament.** v4.12.6 and v5.7.6 made tables and forms render much faster (the Filament team measured a 50-row table at about half the time). The releases are not breaking. Do this first.
 2. **Fewer rows per page.** `$table->paginated([25, 50, 100])` and `->defaultPaginationPageOption(25)`. This helps every stage after PHP too.
 3. **Hide columns few people read.** A hidden column is not rendered: `->toggleable(isToggledHiddenByDefault: true)`.
 4. **Keep closures cheap.** `formatStateUsing()`, `visible()`, `color()`, `url()` and the like run for every row. No query, no HTTP call, no heavy computation inside. Compute once outside the closure and `use` it.
-5. **Fewer row actions.** Each action is checked for visibility and authorisation in every row. Put rare actions on the record page. Group the rest in one `ActionGroup`.
+5. **Fewer row actions.** Each action is checked for visibility and authorisation, and rendered, in every row. Put rare actions on the record page. An `ActionGroup` does not make them cheaper: three actions in a group cost the same as three plain actions.
 6. **Cheap policies.** A policy method that queries the database runs for each row and each action. Read from the already loaded record and the user only.
 7. **Custom column views.** A Blade `@include` or component per cell is slower than a plain `TextColumn`. Use built-in columns where they fit.
 

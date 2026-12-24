@@ -43,6 +43,8 @@ Find the ones you did not notice: add `Model::preventLazyLoading(! app()->isProd
 
 Check: `queries` should drop to a number that does not grow with `rows`.
 
+What to expect. The cost of an N+1 is one round trip to the database for each row, and PHP time to build each model, so it shows in the PHP stage too. In our test table on MySQL, eager loading one relation changed a 1,000-row page from 6.2 s to 4.1 s (SQL 1.02 s to 0.03 s, PHP 1.7 s to 0.6 s), a 100-row page from 0.55 s to 0.37 s, and a 25-row page from 0.21 s to 0.20 s. On SQLite, where a query is a function call, the 1,000-row page did not change. The gain grows with the rows on the page and with the distance to the database.
+
 ## `slow-query`
 
 One statement is slow. Take the SQL from `server.slowest`, run it with `EXPLAIN` (replace each `?` with a value) and look for a full table scan.
@@ -56,11 +58,31 @@ use Filament\Tables\Enums\PaginationMode;
 $table->paginationMode(PaginationMode::Simple); // or PaginationMode::Cursor
 ```
 
-3. **Search.** A search runs `LIKE '%term%'` on every searchable column, and by default once for each word. A leading `%` cannot use a normal index. Keep the list of searchable columns short, search whole phrases with `$table->splitSearchTerms(false)`, and search only when the user leaves the field with `$table->searchOnBlur()`.
+3. **Search.** A search runs `LIKE '%term%'` on every searchable column, and by default once for each word. A leading `%` cannot use a normal index. Keep the list of searchable columns short, search whole phrases with `$table->splitSearchTerms(false)`, and search only when the user leaves the field with `$table->searchOnBlur()`. For a code or number that people type from the start (an order number, a SKU), search by prefix so the index is used:
+
+```php
+TextColumn::make('sku')->searchable(
+    query: fn (Builder $query, string $search) => $query->where('sku', 'like', "{$search}%"),
+);
+```
+
+For free text on a large table, use a full-text index or a search engine (Laravel Scout).
 4. **Searchable or sortable relation columns** join or sub-select the relation. Index the foreign key and the searched column.
 5. **`select *` with large columns** (JSON, long text) that the table does not show: select only the needed columns in `modifyQueryUsing()`.
 
 Check: the statement's `ms` in `server.slowest`.
+
+What to expect, from our test table with 1,000,000 rows on MySQL, 25 rows on the page:
+
+| Statement | Before | After |
+| --- | --- | --- |
+| Default sort on a column with no index | 239 ms | under 1 ms with an index on the column |
+| `select count(*)` for the page numbers | 94 ms | gone with `PaginationMode::Simple` |
+| Whole page | 0.51 s | 0.28 s with the index, 0.19 s with simple pagination too |
+| Search `LIKE '%term%'` on two columns | 268 ms for the count and 754 ms for the rows | not fixed by a normal index |
+| Search `LIKE 'term%'` on one indexed column | 115 ms as `'%term%'` | 0.4 ms |
+
+A search that finds few rows is the slow case: the database reads the whole table to find them. Simple pagination does not help there.
 
 ## Widgets and dashboards
 
@@ -69,6 +91,10 @@ Each stat or chart is one or more queries on every page view, and again on every
 - Cache numbers that change slowly: `Cache::remember('stats.orders', 60, fn () => ...)`.
 - Combine several counts over the same table into one query with conditional sums.
 - See `polling` in the PHP guide.
+
+## Where the numbers come from
+
+The numbers in this guide are from one test table: 7 columns (one copyable, one badge), a group of three row actions, Filament 5.12, PHP 8.5, MySQL 8.4, an Apple M2 Pro, Chrome. Each is the median of three loads. Your numbers will differ. The proportions are what to expect.
 
 ## Do not
 
