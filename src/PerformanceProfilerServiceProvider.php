@@ -2,13 +2,18 @@
 
 namespace FastTables\PerformanceProfiler;
 
+use FastTables\PerformanceProfiler\Http\Controllers\StoreMeasurementController;
 use FastTables\PerformanceProfiler\Http\Middleware\AddServerTiming;
+use FastTables\PerformanceProfiler\Mcp\ProfilerServer;
+use FastTables\PerformanceProfiler\Measurements\MeasurementStore;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+use Laravel\Mcp\Facades\Mcp;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 
@@ -19,12 +24,20 @@ class PerformanceProfilerServiceProvider extends PackageServiceProvider
         $package
             ->name('filament-performance-profiler')
             ->hasConfigFile()
-            ->hasViews();
+            ->hasViews()
+            ->hasCommands([
+                Console\ListCommand::class,
+                Console\ShowCommand::class,
+                Console\CompareCommand::class,
+                Console\GuideCommand::class,
+                Console\ClearCommand::class,
+            ]);
     }
 
     public function packageRegistered(): void
     {
         $this->app->singleton(Profiler::class);
+        $this->app->singleton(MeasurementStore::class);
     }
 
     public function packageBooted(): void
@@ -43,6 +56,10 @@ class PerformanceProfilerServiceProvider extends PackageServiceProvider
             return;
         }
 
+        if (Profiler::storing()) {
+            $this->storeMeasurements();
+        }
+
         DB::listen(function (QueryExecuted $query): void {
             $this->app->make(Profiler::class)->recordQuery($query->sql, (float) $query->time);
         });
@@ -59,8 +76,27 @@ class PerformanceProfilerServiceProvider extends PackageServiceProvider
                     'slowBrowserMs' => (int) config('filament-performance-profiler.slow_browser_ms', 3000),
                     'suggestVirtualRows' => (bool) config('filament-performance-profiler.suggest_virtual_rows', true),
                     'guideUrl' => rtrim((string) config('filament-performance-profiler.guide_url', 'https://fasttables.com/profiler/fix'), '/'),
+                    'storeUrl' => Profiler::storing() ? '/'.StoreMeasurementController::PATH : null,
                 ],
             ])->render() : '',
         );
+    }
+
+    /**
+     * The badge reports each measurement to this app, and the Artisan commands and the MCP
+     * server read them back. No session and no "web" group: the route keeps no state.
+     */
+    private function storeMeasurements(): void
+    {
+        if (! $this->app->routesAreCached()) {
+            Route::post(StoreMeasurementController::PATH, StoreMeasurementController::class)
+                ->middleware('throttle:240,1')
+                ->name('filament-performance-profiler.measurements.store');
+        }
+
+        // laravel/mcp is optional: `php artisan mcp:start filament-profiler`.
+        if (class_exists(Mcp::class)) {
+            Mcp::local('filament-profiler', ProfilerServer::class);
+        }
     }
 }

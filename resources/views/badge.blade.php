@@ -118,14 +118,14 @@
 
     // The stages of a page load, in the order they happen. color: light theme, dark theme.
     const STAGES = {
-        Network: { label: 'Network', slug: 'network', color: ['#cbd5e1', '#4b5563'], what: 'The time between the browser sending the request and PHP starting, and the way back: the connection, the web server and waiting for a free PHP worker.' },
-        Server: { label: 'Server', slug: 'php', color: ['#f47230', '#e76624'], what: 'Request to first byte. The response has no Server-Timing header, so SQL and PHP are not split.' },
-        SQL: { label: 'SQL', slug: 'sql', color: ['#257de0', '#338ced'], what: 'The database queries of the request.' },
-        PHP: { label: 'PHP', slug: 'php', color: ['#f47230', '#e76624'], what: 'Laravel, Livewire and Blade building the HTML, without the queries.' },
-        Download: { label: 'Download', slug: 'download', color: ['#00b894', '#00a888'], what: 'The HTML on its way to the browser.' },
-        Assets: { label: 'Assets', slug: 'assets', color: ['#9ca3af', '#6b7280'], what: 'Waiting for the CSS, JavaScript and fonts the page needs before it is ready.' },
-        JavaScript: { label: 'JavaScript', slug: 'javascript', color: ['#f2a600', '#d28e05'], what: 'Scripts running: mostly Livewire and Alpine starting every component in the page.' },
-        'Parse, style, layout': { label: 'Style and layout', slug: 'layout', color: ['#ee7fac', '#e24d8b'], what: 'The browser parsing the HTML, then styling and laying out every element, on screen or not.' },
+        Network: { key: 'network', label: 'Network', slug: 'network', color: ['#cbd5e1', '#4b5563'], what: 'The time between the browser sending the request and PHP starting, and the way back: the connection, the web server and waiting for a free PHP worker.' },
+        Server: { key: 'server', label: 'Server', slug: 'php', color: ['#f47230', '#e76624'], what: 'Request to first byte. The response has no Server-Timing header, so SQL and PHP are not split.' },
+        SQL: { key: 'sql', label: 'SQL', slug: 'sql', color: ['#257de0', '#338ced'], what: 'The database queries of the request.' },
+        PHP: { key: 'php', label: 'PHP', slug: 'php', color: ['#f47230', '#e76624'], what: 'Laravel, Livewire and Blade building the HTML, without the queries.' },
+        Download: { key: 'download', label: 'Download', slug: 'download', color: ['#00b894', '#00a888'], what: 'The HTML on its way to the browser.' },
+        Assets: { key: 'assets', label: 'Assets', slug: 'assets', color: ['#9ca3af', '#6b7280'], what: 'Waiting for the CSS, JavaScript and fonts the page needs before it is ready.' },
+        JavaScript: { key: 'javascript', label: 'JavaScript', slug: 'javascript', color: ['#f2a600', '#d28e05'], what: 'Scripts running: mostly Livewire and Alpine starting every component in the page.' },
+        'Parse, style, layout': { key: 'layout', label: 'Style and layout', slug: 'layout', color: ['#ee7fac', '#e24d8b'], what: 'The browser parsing the HTML, then styling and laying out every element, on screen or not.' },
     }
 
     // What the page is mostly made of: a table, a form or widgets.
@@ -325,6 +325,36 @@
         return list
     }
 
+    // Send the measurement to the app, which keeps the last ones for `php artisan filament-profiler:show`
+    // and for AI coding agents (the MCP server). Sent after the measurement is complete, so it is not in it.
+    function report(m) {
+        if (!settings.storeUrl || !m || m.total == null) {
+            return
+        }
+        const c = m.counts
+        try {
+            fetch(settings.storeUrl, {
+                method: 'POST',
+                keepalive: true,
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({
+                    kind: m.kind === 'Page load' ? 'page_load' : 'livewire_update',
+                    url: location.pathname + location.search,
+                    rid: m.rid || null,
+                    total: m.total,
+                    stages: Object.fromEntries(stagesOf(m).map(([name, ms]) => [STAGES[name].key, ms])),
+                    boot: m.boot ?? null,
+                    bytes: m.bytes ?? null,
+                    encoded: m.encoded ?? null,
+                    queries: parseInt(m.queries, 10) || null,
+                    scripts: m.topScripts || [],
+                    counts: { ...c, kind: pageKind(c), columns: c.columns.slice(0, 8) },
+                }),
+            }).catch(() => {})
+        } catch (e) {}
+    }
+
     function measureLoad() {
         const nav = performance.getEntriesByType('navigation')[0]
         if (!nav) {
@@ -356,6 +386,7 @@
             repeat: st.repeat?.description,
             relation: st.relation?.description,
             source: st.source?.description,
+            rid: st.rid?.description,
             download: nav.responseEnd - nav.responseStart,
             bytes: nav.decodedBodySize,
             encoded: nav.encodedBodySize,
@@ -366,6 +397,7 @@
             counts: counts(),
         }
         render()
+        report(state.load)
     }
 
     // Wait until the page has been quiet for a second (no long frames), at least 1 s and at most 30 s.
@@ -411,6 +443,7 @@
                         repeat: st.repeat?.description,
             relation: st.relation?.description,
             source: st.source?.description,
+                        rid: st.rid?.description,
                         download: entry ? entry.responseEnd - entry.responseStart : null,
                         bytes: entry?.decodedBodySize,
                         encoded: entry?.encodedBodySize,
@@ -430,7 +463,10 @@
                             update.other = Math.max(0, browser - update.js)
                             update.pending = false
                             render()
+                            report(update)
                         }, done)
+                    } else {
+                        report(update)
                     }
                     state.updates.length = Math.min(state.updates.length, 10)
                     render()

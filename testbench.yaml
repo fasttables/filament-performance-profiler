@@ -1,6 +1,7 @@
 laravel: '@testbench'
 
 providers:
+  - Laravel\Mcp\Server\McpServiceProvider
   - FastTables\PerformanceProfiler\PerformanceProfilerServiceProvider
   - Workbench\App\Providers\WorkbenchServiceProvider
   - Workbench\App\Providers\Filament\AdminPanelProvider

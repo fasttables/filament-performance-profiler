@@ -24,7 +24,16 @@ it('passes the settings to the badge', function () {
         'slowBrowserMs' => 3000,
         'suggestVirtualRows' => true,
         'guideUrl' => 'https://fasttables.com/profiler/fix',
+        'storeUrl' => '/_filament-performance-profiler/measurements',
     ]);
+});
+
+it('does not ask the badge to report when measurements are not stored', function () {
+    config(['filament-performance-profiler.store' => false]);
+
+    preg_match('/data-settings="([^"]+)"/', $this->get('/admin/login')->getContent(), $match);
+
+    expect(json_decode(html_entity_decode($match[1]), true)['storeUrl'])->toBeNull();
 });
 
 it('hides the guide links when guide_url is null', function () {

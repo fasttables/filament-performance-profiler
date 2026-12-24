@@ -1,14 +1,18 @@
 {
     "name": "fasttables/filament-performance-profiler",
-    "description": "Find out why a Filament page is slow: SQL, PHP, download, JavaScript, rows and columns, in a badge on every panel page. Finds N+1 queries. Local only, free.",
+    "description": "Find out why a Filament page is slow: SQL, PHP, download, JavaScript, rows and columns, in a badge on every panel page. Finds N+1 queries. Fix guides, Artisan commands and an MCP server for AI coding agents. Local only, free.",
     "keywords": [
-        "laravel",
+        "ai",
+        "boost",
+        "debug",
         "filament",
         "filament-plugin",
+        "laravel",
         "livewire",
-        "profiler",
+        "mcp",
+        "n-plus-one",
         "performance",
-        "debug"
+        "profiler"
     ],
     "homepage": "https://fasttables.com/profiler",
     "license": "MIT",
@@ -26,11 +30,19 @@
     },
     "require-dev": {
         "larastan/larastan": "^3.0",
+        "laravel/mcp": "^1.4",
         "laravel/pint": "^1.0",
         "nunomaduro/collision": "^8.0",
         "orchestra/testbench": "^10.0|^11.0",
         "pestphp/pest": "^4.0",
         "pestphp/pest-plugin-laravel": "^4.0"
+    },
+    "suggest": {
+        "laravel/mcp": "For the MCP server that lets AI coding agents read the measurements (^1.4).",
+        "laravel/boost": "Installs this package's AI guidelines and skill for your coding agent."
+    },
+    "conflict": {
+        "laravel/mcp": "<1.4.0"
     },
     "autoload": {
         "psr-4": {

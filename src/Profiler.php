@@ -13,6 +13,9 @@ use Illuminate\Pipeline\Pipeline;
  */
 class Profiler
 {
+    /** How many slow queries of one request get a backtrace. */
+    private const SLOW_TRACES = 10;
+
     private int $queries = 0;
 
     private float $queryMs = 0.0;
@@ -22,6 +25,14 @@ class Profiler
 
     /** @var array<string, array{relation: ?string, source: ?string}> */
     private array $origins = [];
+
+    /** @var list<array{sql: string, ms: float, source: ?string}> */
+    private array $slowest = [];
+
+    private int $slowTraces = 0;
+
+    /** Null: do not keep the slowest queries (nothing is stored). */
+    private ?float $slowMs = null;
 
     public static function enabled(): bool
     {
@@ -34,12 +45,39 @@ class Profiler
         return filter_var($setting, FILTER_VALIDATE_BOOL);
     }
 
+    /** Whether measurements are kept on disk for the Artisan commands and the MCP server. */
+    public static function storing(): bool
+    {
+        if (! self::enabled()) {
+            return false;
+        }
+
+        $setting = config('filament-performance-profiler.store');
+
+        if ($setting === null || $setting === '') {
+            return app()->environment('local');
+        }
+
+        return filter_var($setting, FILTER_VALIDATE_BOOL);
+    }
+
+    /** Whether SQL text and file names may leave the server. */
+    public static function showsQueries(): bool
+    {
+        return filter_var(config('filament-performance-profiler.show_queries', true), FILTER_VALIDATE_BOOL);
+    }
+
     public function reset(): void
     {
         $this->queries = 0;
         $this->queryMs = 0.0;
         $this->repeats = [];
         $this->origins = [];
+        $this->slowest = [];
+        $this->slowTraces = 0;
+        $this->slowMs = self::storing() && self::showsQueries()
+            ? (float) config('filament-performance-profiler.slow_query_ms', 100)
+            : null;
     }
 
     public function recordQuery(string $sql, float $ms): void
@@ -52,6 +90,10 @@ class Profiler
         // and too few to change the timings.
         if ($this->repeats[$sql] === 2) {
             $this->origins[$sql] = self::origin(debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 80));
+        }
+
+        if ($this->slowMs !== null) {
+            $this->recordSlowest($sql, $ms);
         }
     }
 
@@ -72,19 +114,55 @@ class Profiler
      */
     public function mostRepeated(int $threshold): ?array
     {
-        if ($this->repeats === []) {
-            return null;
+        return $this->repeated($threshold, 1)[0] ?? null;
+    }
+
+    /**
+     * The queries that ran at least $threshold times, the most repeated first.
+     *
+     * @return list<array{sql: string, count: int, relation: ?string, source: ?string}>
+     */
+    public function repeated(int $threshold, int $limit = 5): array
+    {
+        $repeats = array_filter($this->repeats, fn (int $count): bool => $count >= max(2, $threshold));
+        arsort($repeats);
+
+        $list = [];
+
+        foreach (array_slice($repeats, 0, $limit, true) as $sql => $count) {
+            $list[] = ['sql' => (string) $sql, 'count' => $count, ...($this->origins[$sql] ?? ['relation' => null, 'source' => null])];
         }
 
-        $count = max($this->repeats);
+        return $list;
+    }
 
-        if ($count < $threshold) {
-            return null;
+    /**
+     * The five slowest queries of the request, the slowest first. Empty unless measurements are stored.
+     *
+     * @return list<array{sql: string, ms: float, source: ?string}>
+     */
+    public function slowest(): array
+    {
+        return $this->slowest;
+    }
+
+    private function recordSlowest(string $sql, float $ms): void
+    {
+        if (count($this->slowest) === 5 && $ms <= $this->slowest[4]['ms']) {
+            return;
         }
 
-        $sql = (string) array_search($count, $this->repeats, true);
+        $source = null;
 
-        return ['sql' => $sql, 'count' => $count, ...($this->origins[$sql] ?? ['relation' => null, 'source' => null])];
+        // A backtrace costs time, so only slow queries get one, and only a few per request.
+        if ($ms >= $this->slowMs && $this->slowTraces < self::SLOW_TRACES) {
+            $this->slowTraces++;
+            $source = self::origin(debug_backtrace(DEBUG_BACKTRACE_PROVIDE_OBJECT, 80))['source'];
+        }
+
+        $this->slowest[] = ['sql' => $sql, 'ms' => $ms, 'source' => $source];
+        usort($this->slowest, fn (array $a, array $b): int => $b['ms'] <=> $a['ms']);
+        $this->slowest = array_slice($this->slowest, 0, 5);
     }
 
     /**

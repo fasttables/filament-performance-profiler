@@ -16,6 +16,20 @@ return [
     */
     'show_queries' => env('FILAMENT_PROFILER_SHOW_QUERIES', true),
 
+    /*
+    | Keep the last measurements on disk (storage/app/filament-performance-profiler), so that
+    | `php artisan filament-profiler:show` and an AI coding agent (through the MCP server) can
+    | read what the badge measured. Leave it empty to store only when APP_ENV is "local".
+    | Nothing is stored when the profiler is off.
+    */
+    'store' => env('FILAMENT_PROFILER_STORE'),
+
+    // How many measurements to keep. Older ones are deleted.
+    'store_limit' => 100,
+
+    // A query at least this slow (ms) is stored with the line of app code it came from.
+    'slow_query_ms' => 100,
+
     // The element of one table row. Filament's tables use .fi-ta-row.
     'row_selector' => '.fi-ta-row',
 
